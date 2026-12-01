@@ -247,3 +247,9 @@ vault/
 /innosphere/
 # - FNS - repo: RNSD Verwaltung für das FNS Projekt: Kernbestandteil InnoSphere
 /fns/
+
+# Vogeltränke (App + Watchdog, eigenes Repo: github.com/rkorell/traenke, öffentlich)
+/traenke/
+
+# SOC-Haus (statische Seite, kein eigenes Repo; Master lokal auf dem Mac)
+/soc/
