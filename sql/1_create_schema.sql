@@ -33,6 +33,7 @@
 # Modified: 2026-05-08 11:30 - get_partner_matrix_details liefert imp/perf ungerundet (perf_mgr/perf_team bleiben ROUND)
 # Modified: 2026-05-08 13:10 - calculate_partner_bilanz: count_neg/score_neg mit f_imp>0 AND f_perf<=0 (perf=3 → Potenzial)
 # Modified: 2026-05-09 - Quadrant-Seite: short_name VARCHAR(12) in partners (Kurzlabel für Strip-/Quadrant-Plots)
+# Modified: 2026-05-11 - AP 47b: Tabellen metric_definitions + partner_metrics (Key-Value-Modell mit JSONB für quantitative Daten)
 */
 
 -- Voraussetzung: Datenbank und User müssen vor Ausführung dieses Skripts existieren.
@@ -92,6 +93,44 @@ CREATE TABLE IF NOT EXISTS criteria (
     sort_order INTEGER,
     description TEXT
 );
+
+-- 5a. Metrik-Definitionen (AP 47b) — Lookup für quantitative Datenpunkte
+-- Schema-Konzept: Key-Value mit JSONB, neue Metriken brauchen keine Schema-Änderung,
+-- nur einen Eintrag in dieser Tabelle. Siehe docs/cpqi_gesamtdoku.md Kapitel 9.
+CREATE TABLE IF NOT EXISTS metric_definitions (
+    id SERIAL PRIMARY KEY,
+    key VARCHAR(50) UNIQUE NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    description TEXT,
+    data_type VARCHAR(20) NOT NULL CHECK (data_type IN ('numeric','integer','text','json')),
+    unit VARCHAR(20),
+    category VARCHAR(50),
+    links_to_criterion_id INTEGER REFERENCES criteria(id),
+    sort_order INTEGER,
+    is_active BOOLEAN DEFAULT TRUE,
+    is_required BOOLEAN DEFAULT FALSE,
+    min_value NUMERIC,
+    max_value NUMERIC,
+    allowed_values TEXT[],
+    validation_hint TEXT
+);
+
+-- 5b. Partner-Metriken (AP 47b) — Daten pro (Partner × Metrik × Fiscal Year)
+-- Wert als JSONB ({"v": <wert>} für Einzelwerte oder {"key": <wert>, ...} für Splits).
+-- Historisierung über created_at + valid_to (NULL = aktuell gültig).
+CREATE TABLE IF NOT EXISTS partner_metrics (
+    id SERIAL PRIMARY KEY,
+    partner_id INTEGER NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
+    metric_id  INTEGER NOT NULL REFERENCES metric_definitions(id) ON DELETE CASCADE,
+    fiscal_year VARCHAR(20),
+    value JSONB NOT NULL,
+    source VARCHAR(50),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    valid_to   TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_partner_metrics_partner ON partner_metrics(partner_id);
+CREATE INDEX IF NOT EXISTS idx_partner_metrics_metric  ON partner_metrics(metric_id);
+CREATE INDEX IF NOT EXISTS idx_partner_metrics_active  ON partner_metrics(valid_to) WHERE valid_to IS NULL;
 
 -- 6. Teilnehmer
 CREATE TABLE IF NOT EXISTS participants (

@@ -1,7 +1,7 @@
 -- ============================================================================
 -- CPQI - 2_initial_data.sql
 -- Zweck: Initialdaten (Stammdaten) für alle Tabellen
--- Stand: 2026-05-09
+-- Stand: 2026-05-11
 -- ============================================================================
 
 -- ============================================================================
@@ -461,3 +461,27 @@ INSERT INTO app_texts (id, category, content) VALUES
 $$);
 
 SELECT setval('app_texts_id_seq', (SELECT MAX(id) FROM app_texts));
+
+-- ============================================================================
+-- METRIC-DEFINITIONEN (AP 47b) — Lookup für quantitative Datenpunkte
+-- ============================================================================
+
+INSERT INTO metric_definitions (key, name, description, data_type, unit, category, sort_order, is_active, min_value, max_value, validation_hint)
+VALUES
+('revenue_qtd',
+ 'Umsatz QTD',
+ 'Umsatz Quarter-to-Date des Partners mit Cisco (USD)',
+ 'numeric', 'USD', 'A. Umsatz',
+ 10, TRUE, 0, NULL,
+ 'Ganzzahl in USD ohne Tausendertrenner, ohne Symbol'),
+('revenue_qtd_growth_yoy',
+ 'Wachstum QTD YoY',
+ 'Wachstumsrate QTD gegenueber Vorjahres-QTD in Prozent',
+ 'numeric', '%', 'A. Umsatz',
+ 20, TRUE, -100, NULL,
+ 'Wert ohne Prozentzeichen, z.B. 12.5 fuer 12,5 Prozent')
+ON CONFLICT (key) DO NOTHING;
+
+-- Partner-Metriken werden über XLS-Import (AP 47c) oder Einzeleingabe (AP 47d)
+-- befüllt, nicht über diese Stammdatendatei. Stand 2026-05-11 sind erste Daten
+-- aus dem Webex-MBR-Snapshot (Quartalsumsatz + Wachstum YoY) manuell eingespielt.
