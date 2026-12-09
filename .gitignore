@@ -253,3 +253,24 @@ vault/
 
 # SOC-Haus (statische Seite, kein eigenes Repo; Master lokal auf dem Mac)
 /soc/
+
+# eBay-Backend (eigenes Projekt)
+/ebay/
+
+# korell.org (Heft) samt Entwurfs- und Sicherungsständen
+/korell-neu/
+/korell-neu-cards/
+/korell-neu1-backup/
+/korell-neu2/
+/korell-neu3/
+
+# Fremdes Material im DocumentRoot (kein CPQI)
+/BonusSystem/
+/_probe/
+/_docs/
+/architektur_*.md
+/favicon_pyroman.ico
+/rkicon_*.png
+
+# CPQI-Entwurfs-Mockups (von der Anwendung nicht eingebunden)
+/_mockup_*.html
