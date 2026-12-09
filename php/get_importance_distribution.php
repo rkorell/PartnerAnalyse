@@ -5,10 +5,12 @@
   (c) - Dr. Ralf Korell, 2025/26
 
   # Created: 2026-04-21 - AP 61: Importance-Anhang im Partner-Bericht
+  # Modified: 2026-12-09 10:51 - Security: Login-Pflicht (protect.php), lieferte Ergebnisdaten ohne Anmeldung
 */
 header('Content-Type: application/json');
 
 require_once __DIR__ . '/common.php';
+require_once __DIR__ . '/protect.php';
 
 try {
     require_once DB_CONFIG_PATH;
