@@ -16,6 +16,8 @@
   # Modified: 2026-04-23 - AP 61: Action-Item PERFORMANCE_MAX 2.0 → 2.2
   # Modified: 2026-04-25 - DISPLAY-Modus: RANKING_MODE, Balkenfarben, Matrix-Label-Farben konfigurierbar
   # Modified: 2026-05-08 11:20 - MATRIX_JITTER (Wert-Einheiten) → MATRIX_PIXEL_JITTER (2 px)
+  # Modified: 2026-10-20 18:40 - SCORING.IMPORTANCE_FACTORS und HANDZETTEL-Defaults (Top-Listen des Partner-Handzettels)
+  # Modified: 2026-10-22 09:50 - HANDZETTEL.TOP_STAERKEN von 5 auf 3
 */
 
 export const CONFIG = {
@@ -47,6 +49,21 @@ export const CONFIG = {
         },
     },
     
+    // --- Scoring (V2.3) ---
+    SCORING: {
+        // Importance-Faktoren des Scoring-Modells: Score = Σ (Performance − 3,0) × Faktor
+        // Gleiche Tabelle wie in calculate_partner_bilanz() (CTE impacts).
+        IMPORTANCE_FACTORS: { 5: 12, 4: 7, 3: 4, 2: 2 },
+    },
+
+    // --- Partner-Handzettel (ein Blatt je Partner als DOCX) ---
+    HANDZETTEL: {
+        TOP_STAERKEN: 3,          // Vorbelegung "erste X positive"
+        TOP_VERBESSERUNGEN: 3,    // Vorbelegung "wichtigste Y Verbesserungspunkte"
+        MAX_LISTENLAENGE: 12,     // Obergrenze der Eingabefelder
+        GRAFIK_SKALIERUNG: 3,     // Rasterung der Punktgrafik (400 px × 3 = 1200 px)
+    },
+
     // --- Konfiguration für den Eingabe-Wizard (app.js) ---
     WIZARD: {
         // Feature Flag für State-Persistenz (AP 27)

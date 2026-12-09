@@ -14,6 +14,7 @@
   # Modified: 2026-05-08 14:55 - Kriteriendetails-Tabelle: Sortierung Performance DESC, Tie-Break Importance DESC
   # Modified: 2026-05-08 15:05 - Kriteriendetails-Tabelle: Kriteriennummer ans Ende ("Foo (1.)" statt "1. Foo")
   # Modified: 2026-05-08 15:15 - Kriteriendetails-Tabelle: Mgr/Team in einer Spalte, dezent grau, mit Trennlinie
+  # Modified: 2026-10-20 19:35 - Mini-Vergleichsgrafik nach templates.js verlagert (gemeinsame Quelle mit dem Handzettel)
 */
 
 import { CONFIG } from './config.js';
@@ -290,70 +291,11 @@ function renderScoreRow(partner, allPartners, maxBarValue) {
 
 
 function getMiniRankingHTML(allPartners, currentPartner) {
-    const sorted = [...allPartners].sort((a, b) => b.score - a.score);
-    const maxAbs = Math.max(...sorted.map(p => Math.abs(p.score)), 1);
-    const colors = CONFIG.DISPLAY.BAR_COLORS.ranking;
-
-    const rowH = 10;
-    const currentRowH = 18;
-    const nameW = 160;
-    const barAreaW = 200;
-    const midX = nameW + barAreaW / 2;
-    const maxBarHalf = barAreaW / 2 - 5;
-    const scoreW = 50;
-    const totalW = nameW + barAreaW + scoreW;
-
-    let totalH = 20;
-    sorted.forEach(p => {
-        totalH += (p.partnerId === currentPartner.partnerId) ? currentRowH : rowH;
-    });
-    totalH += 5;
-
-    let rows = '';
-    let yPos = 20;
-
-    sorted.forEach(p => {
-        const score = p.score;
-        const isCurrent = p.partnerId === currentPartner.partnerId;
-        const barLen = (Math.abs(score) / maxAbs) * maxBarHalf;
-        const h = isCurrent ? currentRowH : rowH;
-        const barH = isCurrent ? 12 : 3;
-        const barY = yPos + (h - barH) / 2;
-
-        if (isCurrent) {
-            const color = score >= 0 ? colors.right : colors.left;
-            const scoreStr = score >= 0 ? `+${Math.round(score)}` : `${Math.round(score)}`;
-
-            rows += `<rect x="0" y="${yPos}" width="${totalW}" height="${h}" fill="#f0f7ff" rx="3"/>`;
-            rows += `<text x="${nameW - 8}" y="${yPos + h/2 + 4}" text-anchor="end" font-size="11" font-weight="bold" fill="#333">${escapeHtml(p.partnerName)}</text>`;
-
-            if (score >= 0) {
-                rows += `<rect x="${midX}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="2"/>`;
-            } else {
-                rows += `<rect x="${midX - barLen}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="2"/>`;
-            }
-
-            rows += `<text x="${nameW + barAreaW + 5}" y="${yPos + h/2 + 4}" font-size="11" font-weight="bold" fill="${color}">${scoreStr}</text>`;
-        } else {
-            const color = '#bdc3c7';
-            if (score >= 0) {
-                rows += `<rect x="${midX}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="1"/>`;
-            } else {
-                rows += `<rect x="${midX - barLen}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="1"/>`;
-            }
-        }
-
-        yPos += h;
-    });
-
-    const lineHTML = `<line x1="${midX}" y1="15" x2="${midX}" y2="${totalH - 5}" stroke="#e0e0e0" stroke-width="1"/>`;
-
+    const grafik = Tpl.getMiniRankingSVG(allPartners, currentPartner);
+    if (!grafik) return '';
     return `
-    <div class="mini-ranking-label">Ranking (${sorted.length} Partner)</div>
-    <svg viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}">
-        ${lineHTML}
-        ${rows}
-    </svg>`;
+    <div class="mini-ranking-label">Ranking (${grafik.anzahl} Partner)</div>
+    ${grafik.svg}`;
 }
 
 

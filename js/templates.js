@@ -18,6 +18,10 @@
   # Modified: 2026-03-02 - AP 56: Area Distribution (vBar in row, hBar+legend in modal)
   # Modified: 2026-03-13 - AP 59: NPS-Donut (Promoter/Detractor/Passive), Awareness-Torte entfernt, Kachel-Design
   # Modified: 2026-03-14 - QS: Unbenutzte Variablen entfernt, detractorPct direkt verwendet
+  # Modified: 2026-10-20 19:35 - getMiniRankingSVG (aus partner_report.js) und getAreaBarSVG für Bericht und Handzettel
+  # Modified: 2026-10-22 10:20 - getAreaBarSVG: Legende nebeneinander unter dem Balken (wie in der Web-App), Umbruch nach Breite
+  # Modified: 2026-10-22 10:40 - getAreaBarSVG: Legende immer einzeilig und breitenbestimmend, kein Umbruch mehr
+  # Modified: 2026-10-22 10:55 - getAreaBarSVG: Breite aus der vollständigen Segmentliste, damit alle Blätter gleich skalieren
   # Modified: 2026-04-23 - AP 61: getMatrixDotHTML mit optionalem fillColor-Parameter
   # Modified: 2026-04-23 - AP 61: Score-Balken: kein roter Geister-Balken bei 0 Defizit, schmale Balken Label außerhalb
   # Modified: 2026-04-24 - Rang-Nummer vor Partnername in Ergebnistabelle entfernt
@@ -406,4 +410,139 @@ export function getMatrixDotHTML(cx, cy, name, imp, perf, fillColor = '#3498db')
     return `<circle cx="${cx}" cy="${cy}" r="6" fill="${fillColor}" stroke="#fff" stroke-width="1"
             class="matrix-dot"
             data-name="${escapeHtml(name)}" data-imp="${imp}" data-perf="${perf}" />`;
+}
+
+// Mini-Vergleichsgrafik: alle Partner als Lollipop-Reihe, der eigene hervorgehoben.
+// Liefert SVG samt Maßen, damit Aufrufer es einbetten oder rastern können.
+// Fremde Partner bleiben namenlos (graue Striche).
+export function getMiniRankingSVG(allPartners, currentPartner) {
+    if (!allPartners || allPartners.length === 0 || !currentPartner) return null;
+
+    const sorted = [...allPartners].sort((a, b) => b.score - a.score);
+    const maxAbs = Math.max(...sorted.map(p => Math.abs(p.score)), 1);
+    const mode = CONFIG.DISPLAY.RANKING_MODE ? 'ranking' : 'neutral';
+    const colors = CONFIG.DISPLAY.BAR_COLORS[mode];
+
+    const rowH = 10;
+    const currentRowH = 18;
+    const nameW = 160;
+    const barAreaW = 200;
+    const midX = nameW + barAreaW / 2;
+    const maxBarHalf = barAreaW / 2 - 5;
+    const scoreW = 50;
+    const totalW = nameW + barAreaW + scoreW;
+
+    let totalH = 20;
+    sorted.forEach(p => {
+        totalH += (p.partnerId === currentPartner.partnerId) ? currentRowH : rowH;
+    });
+    totalH += 5;
+
+    let rows = '';
+    let yPos = 20;
+
+    sorted.forEach(p => {
+        const score = p.score;
+        const isCurrent = p.partnerId === currentPartner.partnerId;
+        const barLen = (Math.abs(score) / maxAbs) * maxBarHalf;
+        const h = isCurrent ? currentRowH : rowH;
+        const barH = isCurrent ? 12 : 3;
+        const barY = yPos + (h - barH) / 2;
+
+        if (isCurrent) {
+            const color = score >= 0 ? colors.right : colors.left;
+            const scoreStr = score >= 0 ? `+${Math.round(score)}` : `${Math.round(score)}`;
+
+            rows += `<rect x="0" y="${yPos}" width="${totalW}" height="${h}" fill="#f0f7ff" rx="3"/>`;
+            rows += `<text x="${nameW - 8}" y="${yPos + h/2 + 4}" text-anchor="end" font-size="11" font-weight="bold" fill="#333">${escapeHtml(p.partnerName)}</text>`;
+
+            if (score >= 0) {
+                rows += `<rect x="${midX}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="2"/>`;
+            } else {
+                rows += `<rect x="${midX - barLen}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="2"/>`;
+            }
+
+            rows += `<text x="${nameW + barAreaW + 5}" y="${yPos + h/2 + 4}" font-size="11" font-weight="bold" fill="${color}">${scoreStr}</text>`;
+        } else {
+            const color = '#bdc3c7';
+            if (score >= 0) {
+                rows += `<rect x="${midX}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="1"/>`;
+            } else {
+                rows += `<rect x="${midX - barLen}" y="${barY}" width="${barLen}" height="${barH}" fill="${color}" rx="1"/>`;
+            }
+        }
+
+        yPos += h;
+    });
+
+    const lineHTML = `<line x1="${midX}" y1="15" x2="${midX}" y2="${totalH - 5}" stroke="#e0e0e0" stroke-width="1"/>`;
+
+    const svg = `<svg viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}" xmlns="http://www.w3.org/2000/svg">
+        ${lineHTML}
+        ${rows}
+    </svg>`;
+
+    return { svg, width: totalW, height: totalH, anzahl: sorted.length };
+}
+
+// Bereichsverteilung als SVG (Stapelbalken mit Legende) für Dokumente.
+export function getAreaBarSVG(areaDistribution, colors) {
+    if (!areaDistribution || areaDistribution.length === 0) return null;
+    const gesamt = areaDistribution.reduce((summe, a) => summe + a.count, 0);
+    if (gesamt === 0) return null;
+
+    const alle = areaDistribution.map((a, idx) => ({ ...a, color: colors[idx % colors.length] }));
+    const sichtbar = alle.filter(a => a.count > 0);
+    if (sichtbar.length === 0) return null;
+
+    const balkenH = 26;
+    const zeilenH = 18;
+    const schriftgroesse = 12;
+    const swatch = 10;
+    const swatchAbstand = 5;
+    const itemAbstand = 16;
+    const mindestBreite = 600;
+
+    // Die Legende bleibt einzeilig und bestimmt die Breite der Grafik. SVG kennt keinen
+    // Textumbruch, die Textbreite wird daher aus der Zeichenzahl geschätzt (Arial 12 px).
+    const textbreite = (text) => swatch + swatchAbstand + text.length * schriftgroesse * 0.52;
+
+    const eintraege = sichtbar.map(a => {
+        const anteil = (a.count / gesamt * 100).toFixed(1);
+        const text = `${a.segmentName}: ${a.count} (${anteil} %)`;
+        return { color: a.color, text, breite: textbreite(text) };
+    });
+
+    // Die Breite richtet sich nach der vollständigen Segmentliste und einer Schablone für
+    // die Zahlen, nicht nach den Werten dieses Partners. Dadurch ist sie auf jedem Blatt
+    // gleich — und damit auch die Schriftgröße im Dokument.
+    const schablonenBreite = alle.reduce((summe, a) => summe + textbreite(`${a.segmentName}: 99 (99,9 %)`), 0)
+        + itemAbstand * Math.max(0, alle.length - 1);
+    const breite = Math.ceil(Math.max(mindestBreite, schablonenBreite));
+
+    let x = 0;
+    let balken = '';
+    sichtbar.forEach(a => {
+        const w = (a.count / gesamt) * breite;
+        balken += `<rect x="${x.toFixed(1)}" y="0" width="${w.toFixed(1)}" height="${balkenH}" fill="${a.color}"/>`;
+        x += w;
+    });
+
+    let legende = '';
+    let xPos = 0;
+    const y = balkenH + 10;
+    eintraege.forEach(eintrag => {
+        legende += `<rect x="${xPos.toFixed(1)}" y="${y + 3}" width="${swatch}" height="${swatch}" fill="${eintrag.color}"/>`;
+        legende += `<text x="${(xPos + swatch + swatchAbstand).toFixed(1)}" y="${y + 12}" font-size="${schriftgroesse}" fill="#2c3e50">${escapeHtml(eintrag.text)}</text>`;
+        xPos += eintrag.breite + itemAbstand;
+    });
+
+    const hoehe = balkenH + 10 + zeilenH + 6;
+
+    const svg = `<svg viewBox="0 0 ${breite} ${hoehe}" width="${breite}" height="${hoehe}" xmlns="http://www.w3.org/2000/svg">
+        ${balken}
+        ${legende}
+    </svg>`;
+
+    return { svg, width: breite, height: hoehe, gesamt };
 }

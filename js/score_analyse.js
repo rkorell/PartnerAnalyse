@@ -54,6 +54,15 @@
   # Modified: 2026-05-08 14:30 - Balken im neutralen Modus count-basiert (score-bereinigt); RANKING_MODE bleibt score-basiert
   # Modified: 2026-05-08 14:35 - Sortier-Achse "Partner-Profil" im RANKING_MODE = Score-Saldo, neutral = count_positive
   # Modified: 2026-10-09 14:27 - Login-Request sendet source='analyse' (Grundlage für Telegram-Ping, NOTIFY_ON_LOGIN)
+  # Modified: 2026-10-20 18:50 - Handzettel: Button, Optionsdialog, Top-Listen, Rasterung der Punktgrafik, DOCX-Download
+  # Modified: 2026-10-20 19:10 - Handzettel: Potenzial = relativ schwächste Kriterien hoher Wichtigkeit, Kommentare ergänzt
+  # Modified: 2026-10-20 19:40 - Handzettel: Bereichsverteilung, Mini-Vergleichsgrafik, die drei Berichts-Anhänge
+  # Modified: 2026-10-20 20:20 - Handzettel: Abschnitte abwählbar, Bias-Schalter folgt der Punktgrafik-Auswahl
+  # Modified: 2026-10-20 20:10 - Handzettel: Hinweis zur gezoomten Punktgrafik ohne Aussage zur Vergleichbarkeit
+  # Modified: 2026-10-22 09:50 - Handzettel: Bias-Auswahl, Umsätze-Abschnitt, NPS und K-Nummern in der Punktgrafik entfernt
+  # Modified: 2026-10-22 10:05 - Handzettel-Deckblatt: Umfragename als Titel, "Handzettel" als Untertitel
+  # Modified: 2026-10-22 11:15 - Handzettel: Terminkopf, Botschaften und Wrap-up als abwählbare Abschnitte
+  # Modified: 2026-10-22 11:30 - Handzettel: Vergleichsgrafik gegen alle ausgewerteten Partner, nicht nur die gedruckten
 */
 
 import { CONFIG } from './config.js';
@@ -79,6 +88,11 @@ document.addEventListener("DOMContentLoaded", function() {
     const exportBtn = document.getElementById('export-btn');
     const reportBtn = document.getElementById('report-btn');
     const kriterienBtn = document.getElementById('kriterien-btn');
+    const handzettelBtn = document.getElementById('handzettel-btn');
+    const hzModal = document.getElementById('hz-modal');
+    const hzCloseBtn = document.getElementById('hz-close');
+    const hzStartBtn = document.getElementById('hz-start');
+    const hzStatus = document.getElementById('hz-status');
     const partnerFilterSection = document.getElementById('partner-filter-section');
 
     const matrixModal = document.getElementById('matrix-modal');
@@ -157,6 +171,10 @@ document.addEventListener("DOMContentLoaded", function() {
     if(exportBtn) exportBtn.addEventListener('click', exportToCSV);
     if(reportBtn) reportBtn.addEventListener('click', openPartnerReport);
     if(kriterienBtn) kriterienBtn.addEventListener('click', openKriterienAnalyse);
+    if(handzettelBtn) handzettelBtn.addEventListener('click', openHandzettelDialog);
+    if(hzCloseBtn) hzCloseBtn.addEventListener('click', () => { hzModal.style.display = 'none'; });
+    if(hzStartBtn) hzStartBtn.addEventListener('click', erzeugeHandzettel);
+    window.addEventListener('click', (e) => { if (e.target === hzModal) hzModal.style.display = 'none'; });
     surveySelect.addEventListener('change', onSurveySelectionChange);
 
     if (loginForm) {
@@ -289,6 +307,11 @@ document.addEventListener("DOMContentLoaded", function() {
             reportBtn.disabled = !enabled;
             if (enabled) reportBtn.classList.replace('btn-secondary', 'btn-primary');
             else reportBtn.classList.replace('btn-primary', 'btn-secondary');
+        }
+        if (handzettelBtn) {
+            handzettelBtn.disabled = !enabled;
+            if (enabled) handzettelBtn.classList.replace('btn-secondary', 'btn-primary');
+            else handzettelBtn.classList.replace('btn-primary', 'btn-secondary');
         }
         if (kriterienBtn) {
             const isRanking = getRankingModeFromSelection();
@@ -755,6 +778,7 @@ document.addEventListener("DOMContentLoaded", function() {
                         count: parseInt(a.participant_count)
                     })),
                     areaColors: CONFIG.COLORS.AREA_COLORS,
+                    logoFile: row.logo_file || null,
                     sortGroup: parseInt(row.sortgroup || 0)
                 }));
 
@@ -931,12 +955,12 @@ document.addEventListener("DOMContentLoaded", function() {
         }
     }
 
-    async function ensurePartnerDetails(partner) {
+    async function ensurePartnerDetails(partner, mitLoader = true) {
         if (partner.matrixDetails && partner.generalComments && partner.structureStats) {
             return partner; 
         }
 
-        toggleGlobalLoader(true);
+        if (mitLoader) toggleGlobalLoader(true);
         try {
             const response = await fetch('php/get_partner_details.php', {
                 method: 'POST',
@@ -968,7 +992,7 @@ document.addEventListener("DOMContentLoaded", function() {
             }
             return null;
         } finally {
-            toggleGlobalLoader(false);
+            if (mitLoader) toggleGlobalLoader(false);
         }
     }
 
@@ -1093,6 +1117,12 @@ document.addEventListener("DOMContentLoaded", function() {
 
     // AP 43: Matrix rendering with CONFIG values
     function renderMatrixSVG(details) {
+        matrixContainer.innerHTML = buildMatrixSVG(details);
+    }
+
+    // Liefert das Matrix-SVG als String. opts.bias uebersteuert den Toggle.
+    function buildMatrixSVG(details, opts = {}) {
+        const biasAktiv = (opts.bias !== undefined) ? opts.bias : biasMode;
         const size = CONFIG.UI.MATRIX_SIZE;
         const padding = CONFIG.UI.MATRIX_PADDING;
         const plotSize = size - (padding * 2);
@@ -1110,7 +1140,7 @@ document.addEventListener("DOMContentLoaded", function() {
         let perfThreshold = -Infinity;
         let impThreshold  = -Infinity;
         let meanPerf = null;
-        if (biasMode && details.length > 0) {
+        if (biasAktiv && details.length > 0) {
             const competence = details.filter(d => parseFloat(d.perf) >= 3 && parseFloat(d.imp) >= 3);
             if (competence.length > 0) {
                 meanPerf = competence.reduce((s, d) => s + parseFloat(d.perf), 0) / competence.length;
@@ -1159,12 +1189,12 @@ document.addEventListener("DOMContentLoaded", function() {
         });
 
         let crossX, crossY;
-        if (biasMode && meanPerf !== null) {
+        if (biasAktiv && meanPerf !== null) {
             crossX = scaleX(meanPerf);
             crossY = scaleY(3);  // unterer Plot-Rand → optisch verdeckt
         }
 
-        matrixContainer.innerHTML = Tpl.getMatrixSVG_Standard(dotsHTML, size, padding, plotSize, crossX, crossY, biasMode);
+        return Tpl.getMatrixSVG_Standard(dotsHTML, size, padding, plotSize, crossX, crossY, biasAktiv);
     }
 
     // --- FRAUD DETECTION (AP 50) ---
@@ -1480,6 +1510,402 @@ document.addEventListener("DOMContentLoaded", function() {
             partner_ids: selectedPartnerIds ? [...selectedPartnerIds] : null
         };
         window.open('kriterien_strips.html?filter=' + encodeURIComponent(btoa(JSON.stringify(filterPayload))), '_blank');
+    }
+
+    // --- PARTNER-HANDZETTEL (ein Blatt je Partner als DOCX) ---
+
+    function kriteriumNummer(name) {
+        const treffer = String(name || '').match(/^(\d+)\./);
+        return treffer ? parseInt(treffer[1]) : null;
+    }
+
+    function kriteriumKurz(name) {
+        return String(name || '').replace(/^\d+\.\s*/, '');
+    }
+
+    function importanceFaktor(imp) {
+        const stufe = Math.round(parseFloat(imp));
+        return CONFIG.SCORING.IMPORTANCE_FACTORS[stufe] || 0;
+    }
+
+    // Beitrag eines Kriteriums zum Score: (Leistung - 3,0) x Importance-Faktor
+    function kriteriumBeitrag(detail) {
+        const perf = parseFloat(detail.perf);
+        if (isNaN(perf)) return null;
+        return (perf - 3.0) * importanceFaktor(detail.imp);
+    }
+
+    function dezimal(wert) {
+        const zahl = parseFloat(wert);
+        return isNaN(zahl) ? '' : zahl.toFixed(1).replace('.', ',');
+    }
+
+    function handzettelListen(details, anzahlStaerken, anzahlVerbesserungen) {
+        const bewertet = (details || []).filter(d => !isNaN(parseFloat(d.perf)));
+
+        const staerken = bewertet
+            .map(d => ({ detail: d, wert: kriteriumBeitrag(d) }))
+            .filter(x => x.wert !== null && x.wert > 0)
+            .sort((a, b) => b.wert - a.wert)
+            .slice(0, anzahlStaerken)
+            .map(x => x.detail);
+
+        // Verbesserungspunkte: unter den Kriterien hoher Wichtigkeit die mit der
+        // geringsten Leistung — unabhängig davon, ob sie unter dem Skalenmittel liegen.
+        // Ein Partner kann durchweg über 3,0 bewertet sein und trotzdem Themen haben,
+        // die relativ zurückfallen (das zeigt im Dashboard der Bias-Zoom).
+        const verbesserungen = bewertet
+            .filter(d => (Math.round(parseFloat(d.imp) * 10) / 10) >= CONFIG.ANALYSIS.ACTION_ITEM.IMPORTANCE_MIN)
+            .sort((a, b) => (parseFloat(a.perf) - parseFloat(b.perf)) || (parseFloat(b.imp) - parseFloat(a.imp)))
+            .slice(0, anzahlVerbesserungen);
+
+        return { staerken, verbesserungen };
+    }
+
+    function handzettelPosten(details) {
+        return details.map(d => ({
+            nr: kriteriumNummer(d.name),
+            name: kriteriumKurz(d.name),
+            imp: dezimal(d.imp),
+            perf: dezimal(d.perf)
+        }));
+    }
+
+    // Rastert ein SVG im Browser zu PNG (base64, ohne Datenkopf).
+    function svgZuPngBase64(svgString, breitePx, hoehePx = null) {
+        const zielBreite = Math.round(breitePx);
+        const zielHoehe = Math.round(hoehePx === null ? breitePx : hoehePx);
+        return new Promise((resolve, reject) => {
+            // Kopf des svg-Tags vereinheitlichen: eigene Maße, xmlns nur wenn es fehlt
+            // (die Dokumentgrafiken bringen es mit, die Matrix nicht), weiße Fläche darunter.
+            let fertig = svgString.replace(/(<svg\b[^>]*)>/, (treffer, kopf) => {
+                let neuerKopf = kopf
+                    .replace(/\swidth="[^"]*"/, '')
+                    .replace(/\sheight="[^"]*"/, '');
+                if (!/xmlns=/.test(neuerKopf)) neuerKopf += ' xmlns="http://www.w3.org/2000/svg"';
+                if (!/style=/.test(neuerKopf)) neuerKopf += ' style="font-family:Arial,Helvetica,sans-serif"';
+                return `${neuerKopf} width="${zielBreite}" height="${zielHoehe}">`;
+            });
+            fertig = fertig.replace(/(<svg[^>]*>)/, '$1<rect width="100%" height="100%" fill="#ffffff"/>');
+            const blob = new Blob([fertig], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const bild = new Image();
+            bild.onload = () => {
+                const leinwand = document.createElement('canvas');
+                leinwand.width = zielBreite;
+                leinwand.height = zielHoehe;
+                const kontext = leinwand.getContext('2d');
+                kontext.fillStyle = '#ffffff';
+                kontext.fillRect(0, 0, zielBreite, zielHoehe);
+                kontext.drawImage(bild, 0, 0, zielBreite, zielHoehe);
+                URL.revokeObjectURL(url);
+                resolve(leinwand.toDataURL('image/png').split(',')[1]);
+            };
+            bild.onerror = () => {
+                URL.revokeObjectURL(url);
+                reject(new Error('Punktgrafik konnte nicht gerastert werden.'));
+            };
+            bild.src = url;
+        });
+    }
+
+    // Die drei Anhänge des Partner-Berichts (AP 61) für das Dokumentende
+    async function handzettelAnhaenge(abschnitte) {
+        const willWichtigkeit = abschnitte.anhang_wichtigkeit;
+        const willBenchmark = abschnitte.anhang_benchmark;
+        const willKatalog = abschnitte.anhang_katalog;
+        if (!willWichtigkeit && !willBenchmark && !willKatalog) return {};
+
+        const rumpf = JSON.stringify({
+            ...currentFilterState,
+            min_answers: parseInt(minAnswersSlider.value) || 1,
+            exclude_ids: excludedParticipantIds
+        });
+        const post = (url) => fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: rumpf
+        }).then(r => r.json()).catch(() => []);
+
+        const [wichtigkeit, benchmark, katalog] = await Promise.all([
+            willWichtigkeit ? post('php/get_importance_distribution.php') : Promise.resolve([]),
+            willBenchmark ? post('php/get_performance_benchmark.php') : Promise.resolve([]),
+            willKatalog ? fetch('php/get_criteria_catalog.php').then(r => r.json()).catch(() => []) : Promise.resolve([])
+        ]);
+
+        const anhaenge = {};
+
+        if (Array.isArray(wichtigkeit) && wichtigkeit.length > 0) {
+            anhaenge.wichtigkeit = {
+                n: wichtigkeit[0].n || 0,
+                zeilen: wichtigkeit.map((d, i) => {
+                    const pctWichtig = Math.round(100 * d.n_5 / d.n);
+                    const pctUnwichtig = Math.round(100 * (d.n_1 + d.n_2) / d.n);
+                    return {
+                        rang: i + 1,
+                        nr: kriteriumNummer(d.name),
+                        name: kriteriumKurz(d.name),
+                        avg: (d.avg_importance || 0).toFixed(2).replace('.', ','),
+                        pct_wichtig: pctWichtig,
+                        pct_neutral: 100 - pctWichtig - pctUnwichtig,
+                        pct_unwichtig: pctUnwichtig
+                    };
+                })
+            };
+        }
+
+        if (Array.isArray(benchmark) && benchmark.length > 0) {
+            anhaenge.benchmark = {
+                n_partner: benchmark[0].n_partners || 0,
+                zeilen: benchmark.map(d => ({
+                    nr: kriteriumNummer(d.name),
+                    name: kriteriumKurz(d.name),
+                    avg: (d.avg_performance || 0).toFixed(2).replace('.', ','),
+                    stddev: (d.stddev_performance || 0).toFixed(2).replace('.', ',')
+                }))
+            };
+        }
+
+        if (Array.isArray(katalog) && katalog.length > 0) {
+            const nachKategorie = [];
+            const index = {};
+            katalog.forEach(d => {
+                const kategorie = d.category || 'Sonstige';
+                if (!(kategorie in index)) {
+                    index[kategorie] = nachKategorie.length;
+                    nachKategorie.push({ kategorie, kriterien: [] });
+                }
+                nachKategorie[index[kategorie]].kriterien.push({
+                    nr: kriteriumNummer(d.name),
+                    name: kriteriumKurz(d.name),
+                    beschreibung: d.description || ''
+                });
+            });
+            anhaenge.katalog = nachKategorie;
+        }
+
+        return anhaenge;
+    }
+
+    // Abschnittswahl aus dem Dialog. Stärken und Potenzial sind nicht abwählbar.
+    function handzettelAbschnitte() {
+        const an = (id) => {
+            const feld = document.getElementById(id);
+            return feld ? feld.checked : true;
+        };
+        // Reihenfolge wie im Dialog und im Dokument
+        return {
+            termin: an('hz-ab-termin'),
+            botschaften: an('hz-ab-botschaften'),
+            bereiche: an('hz-ab-bereiche'),
+            matrix: an('hz-ab-matrix'),
+            vergleich: an('hz-ab-vergleich'),
+            kommentare_allgemein: an('hz-ab-komm-allg'),
+            kommentare_kriterien: an('hz-ab-komm-krit'),
+            anmerkungen: an('hz-ab-anmerkungen'),
+            wrapup: an('hz-ab-wrapup'),
+            anhang_wichtigkeit: an('hz-ab-anhang1'),
+            anhang_benchmark: an('hz-ab-anhang2'),
+            anhang_katalog: an('hz-ab-anhang3')
+        };
+    }
+
+    function handzettelReihenfolge(data) {
+        const liste = [...data];
+        if (rankingMode) {
+            liste.sort((a, b) => (b.scorePositive - b.scoreNegative) - (a.scorePositive - a.scoreNegative));
+        } else {
+            liste.sort((a, b) => a.partnerName.localeCompare(b.partnerName, 'de'));
+        }
+        return liste;
+    }
+
+    function hzMeldung(text, istFehler = false) {
+        if (!hzStatus) return;
+        hzStatus.style.display = text ? 'block' : 'none';
+        hzStatus.textContent = text || '';
+        hzStatus.style.color = istFehler ? '#c0392b' : '#555';
+    }
+
+    function openHandzettelDialog() {
+        if (!currentFilterState || !analysisData.length) return;
+        const anzahlFeld = document.getElementById('hz-partner-count');
+        if (anzahlFeld) anzahlFeld.textContent = getFilteredData().length;
+
+        const staerkenFeld = document.getElementById('hz-top-staerken');
+        const verbesserungFeld = document.getElementById('hz-top-verbesserungen');
+        if (staerkenFeld) {
+            staerkenFeld.max = CONFIG.HANDZETTEL.MAX_LISTENLAENGE;
+            staerkenFeld.value = CONFIG.HANDZETTEL.TOP_STAERKEN;
+        }
+        if (verbesserungFeld) {
+            verbesserungFeld.max = CONFIG.HANDZETTEL.MAX_LISTENLAENGE;
+            verbesserungFeld.value = CONFIG.HANDZETTEL.TOP_VERBESSERUNGEN;
+        }
+
+        hzMeldung('');
+        if (hzModal) hzModal.style.display = 'flex';
+    }
+
+    async function erzeugeHandzettel() {
+        const data = handzettelReihenfolge(getFilteredData());
+        if (!data.length) {
+            hzMeldung('Keine Partner ausgewählt.', true);
+            return;
+        }
+
+        const grenze = CONFIG.HANDZETTEL.MAX_LISTENLAENGE;
+        const anzahlStaerken = Math.min(grenze, Math.max(1, parseInt(document.getElementById('hz-top-staerken').value) || CONFIG.HANDZETTEL.TOP_STAERKEN));
+        const anzahlVerbesserungen = Math.min(grenze, Math.max(1, parseInt(document.getElementById('hz-top-verbesserungen').value) || CONFIG.HANDZETTEL.TOP_VERBESSERUNGEN));
+        const abschnitte = handzettelAbschnitte();
+        const kantePx = CONFIG.UI.MATRIX_SIZE * CONFIG.HANDZETTEL.GRAFIK_SKALIERUNG;
+
+        if (hzStartBtn) hzStartBtn.disabled = true;
+
+        try {
+            const blaetter = [];
+            for (let i = 0; i < data.length; i++) {
+                const partner = data[i];
+                hzMeldung(`Partner ${i + 1} von ${data.length}: ${partner.partnerName}`);
+
+                const geladen = await ensurePartnerDetails(partner, false);
+                if (!geladen || !geladen.matrixDetails) continue;
+
+                const details = geladen.matrixDetails;
+                const listen = handzettelListen(details, anzahlStaerken, anzahlVerbesserungen);
+
+                let pngBase64 = null;
+                if (abschnitte.matrix) {
+                    // Normale Darstellung: volle Skala, kein Quadranten-Zoom
+                    const svg = buildMatrixSVG(details, { bias: false });
+                    try {
+                        pngBase64 = await svgZuPngBase64(svg, kantePx, kantePx);
+                    } catch (e) {
+                        pngBase64 = null;
+                    }
+                }
+
+                // Bereichsverteilung (aus welchen Bereichen die Bewertungen kommen)
+                let bereichePng = null;
+                let bereicheGesamt = 0;
+                const bereiche = abschnitte.bereiche
+                    ? Tpl.getAreaBarSVG(partner.areaDistribution, partner.areaColors)
+                    : null;
+                if (bereiche) {
+                    bereicheGesamt = bereiche.gesamt;
+                    try {
+                        bereichePng = await svgZuPngBase64(bereiche.svg, bereiche.width * 2, bereiche.height * 2);
+                    } catch (e) {
+                        bereichePng = null;
+                    }
+                }
+
+                // Mini-Vergleichsgrafik: Einordnung unter allen ausgewerteten Partnern,
+                // nicht nur unter den gedruckten. Fremde Partner bleiben namenlos.
+                let vergleichPng = null;
+                const vergleich = abschnitte.vergleich ? Tpl.getMiniRankingSVG(analysisData, partner) : null;
+                if (vergleich) {
+                    try {
+                        vergleichPng = await svgZuPngBase64(vergleich.svg, vergleich.width * 2, vergleich.height * 2);
+                    } catch (e) {
+                        vergleichPng = null;
+                    }
+                }
+
+                // Liegen alle genannten Punkte über dem Skalenmittel, ist das im Gespräch
+                // wichtig: es sind relative, keine absoluten Schwächen.
+                const alleUeberMitte = listen.verbesserungen.length > 0
+                    && listen.verbesserungen.every(d => parseFloat(d.perf) >= 3.0);
+
+                const kommentareKriterien = details
+                    .filter(d => Array.isArray(d.comments) && d.comments.length > 0)
+                    .map(d => ({ kriterium: kriteriumKurz(d.name), texte: d.comments }));
+
+                blaetter.push({
+                    name: partner.partnerName,
+                    logo_file: partner.logoFile || null,
+                    antworten: partner.totalAnswers,
+                    grafik_png_b64: pngBase64,
+                    bereiche_png_b64: bereichePng,
+                    bereiche_gesamt: bereicheGesamt,
+                    vergleich_png_b64: vergleichPng,
+                    vergleich_anzahl: vergleich ? vergleich.anzahl : 0,
+                    staerken: handzettelPosten(listen.staerken),
+                    verbesserungen: handzettelPosten(listen.verbesserungen),
+                    verbesserungen_hinweis: alleUeberMitte
+                        ? 'Alle genannten Werte liegen über dem Skalenmittel von 3,0 — es sind die Kriterien mit dem größten Entwicklungsspielraum.'
+                        : null,
+                    kommentare_allgemein: abschnitte.kommentare_allgemein ? (geladen.generalComments || []) : [],
+                    kommentare_kriterien: abschnitte.kommentare_kriterien ? kommentareKriterien : []
+                });
+            }
+
+            if (!blaetter.length) {
+                hzMeldung('Für die Auswahl ließen sich keine Blätter aufbauen.', true);
+                return;
+            }
+
+            const minAnswers = parseInt(minAnswersSlider.value) || 1;
+            const gruppenText = {
+                alle: 'alle Teilnehmer',
+                nur_manager: 'nur Manager',
+                nur_nicht_manager: 'nur Nicht-Manager'
+            }[currentFilterState.manager_filter] || 'alle Teilnehmer';
+            const surveyNamen = Array.from(surveySelect.selectedOptions).map(opt => opt.textContent.trim()).join(', ');
+            const teilnehmer = data[0] && data[0].globalParticipantCount ? data[0].globalParticipantCount : 0;
+
+            let anhaenge = {};
+            if (abschnitte.anhang_wichtigkeit || abschnitte.anhang_benchmark || abschnitte.anhang_katalog) {
+                hzMeldung('Anhänge werden geladen...');
+                try {
+                    anhaenge = await handzettelAnhaenge(abschnitte);
+                } catch (e) {
+                    anhaenge = {};
+                }
+            }
+
+            hzMeldung('Word-Dokument wird erzeugt...');
+
+            const antwort = await fetch('php/handzettel_docx.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    titel: surveyNamen,
+                    untertitel: 'Handzettel',
+                    organisation: `${gruppenText}, mindestens ${minAnswers} Bewerter je Partner`,
+                    fusszeile: `${teilnehmer} Teilnehmer · Skala 1 bis 5 · mindestens ${minAnswers} Bewerter je Partner · Auswertung: ${gruppenText}`,
+                    partner: blaetter,
+                    anhaenge: anhaenge,
+                    abschnitte: abschnitte
+                })
+            });
+
+            if (!antwort.ok) {
+                let meldung = `Fehler ${antwort.status}`;
+                try {
+                    const fehlerJson = await antwort.json();
+                    if (fehlerJson && fehlerJson.error) meldung = fehlerJson.error;
+                } catch (e) { /* Antwort war kein JSON */ }
+                throw new Error(meldung);
+            }
+
+            const blob = await antwort.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.setAttribute('href', url);
+            link.setAttribute('download', 'CPQI_Handzettel.docx');
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            hzMeldung(`${blaetter.length} Blätter erzeugt — der Download läuft.`);
+        } catch (e) {
+            hzMeldung('Handzettel konnte nicht erzeugt werden: ' + e.message, true);
+        } finally {
+            if (hzStartBtn) hzStartBtn.disabled = false;
+        }
     }
 
     function exportToCSV() {
